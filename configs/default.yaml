@@ -1,30 +1,30 @@
 # Default thesis experiment configuration
 experiment:
   name: wild_fish_default
-  seeds: [42, 43, 44]
+  seeds: [42, 43, 44]  # Use [42] for focused lean runs; [42, 43, 44] for multi-seed checks
   device: auto  # auto selects cuda, mps, or cpu
 
 data:
   manifest_path: data/manifests/all_wild_fish.csv
   raw_root: data/raw
-  # Wild marine and brackish benchmarks + Baltic target sets
+  # Core species-labeled wild marine benchmarks + Baltic target sets (brackish/deepfish optional optical checks)
   datasets:
     - frgt
     - ozfish
     - fishwio
     - mediterranean
     - fjordfish_wild
-    - brackish
-    - deepfish
     - hodor
     - schufi
+    # - brackish
+    # - deepfish
   # Per-video cap to limit consecutive-frame duplicates (WildlifeDatasets check)
   max_crops_per_video: 5
   # Optional class cap (null uses all available samples after video cap)
   max_images_per_species: null
-  # Set true on FRGT to compare masked fish vs. bounding-box crops
+  # Applied ONLY to frgt (only dataset with 27,370 binary masks); all others use box crops
   use_foreground_mask: false
-  # Optional small target size (e.g. 64) for RQ2 equalized-resolution bias check
+  # Set 64 for the RQ2 equalized-resolution control run
   equalize_resolution: null
 
 model:

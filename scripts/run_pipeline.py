@@ -25,8 +25,10 @@ from fish_clustering.evaluation import (
 )
 from fish_clustering.models import (
     BaseFeatureExtractor,
+    build_cache_key,
     create_extractor,
     extract_or_load_embeddings,
+    load_embeddings,
 )
 from fish_clustering.visualization import (
     build_atlas_dataframe,
@@ -166,32 +168,61 @@ def run_experiment(
     if manifest.empty:
         raise ValueError("Manifest contains 0 samples after applying configured sampling filters.")
 
-    if extractor is None:
-        if extractor_backend == "dummy":
-            extractor = DummyFeatureExtractor(
-                pooling=cfg.model.pooling,
-                image_size=cfg.model.image_size,
-            )
-        else:
-            extractor = create_extractor(
-                cfg.model.backbone,
-                pooling=cfg.model.pooling,
-                device=cfg.experiment.device,
-                image_size=cfg.model.image_size,
-            )
-
-    cached = extract_or_load_embeddings(
-        manifest,
-        extractor,
-        cache_dir=cfg.model.cache_dir,
-        raw_root=cfg.data.raw_root,
-        batch_size=cfg.model.batch_size,
+    ordered_ids = [str(item) for item in manifest["image_id"].tolist()]
+    expected_key = build_cache_key(
+        backbone=cfg.model.backbone,
+        pooling=cfg.model.pooling,
+        image_size=cfg.model.image_size,
         l2_normalize=cfg.model.l2_normalize,
         use_foreground_mask=cfg.data.use_foreground_mask,
-        equalize_size=cfg.data.equalize_resolution,
-        force_recompute=force_recompute,
-        show_progress=True,
+        equalize_resolution=cfg.data.equalize_resolution,
+        image_ids=ordered_ids,
     )
+    expected_cache_path = cfg.model.cache_dir / f"{expected_key}.npz"
+    cached = None
+    if (
+        extractor is None
+        and extractor_backend != "dummy"
+        and not force_recompute
+        and expected_cache_path.is_file()
+    ):
+        candidate_cache = load_embeddings(expected_cache_path)
+        if candidate_cache.image_ids == ordered_ids:
+            LOGGER.info("Loaded cached embeddings directly from %s.", expected_cache_path)
+            cached = candidate_cache
+
+    if cached is not None:
+        backbone_name = str(cached.metadata.get("backbone") or cfg.model.backbone)
+        pooling_name = str(cached.metadata.get("pooling") or cfg.model.pooling)
+    else:
+        if extractor is None:
+            if extractor_backend == "dummy":
+                extractor = DummyFeatureExtractor(
+                    pooling=cfg.model.pooling,
+                    image_size=cfg.model.image_size,
+                )
+            else:
+                extractor = create_extractor(
+                    cfg.model.backbone,
+                    pooling=cfg.model.pooling,
+                    device=cfg.experiment.device,
+                    image_size=cfg.model.image_size,
+                )
+
+        cached = extract_or_load_embeddings(
+            manifest,
+            extractor,
+            cache_dir=cfg.model.cache_dir,
+            raw_root=cfg.data.raw_root,
+            batch_size=cfg.model.batch_size,
+            l2_normalize=cfg.model.l2_normalize,
+            use_foreground_mask=cfg.data.use_foreground_mask,
+            equalize_size=cfg.data.equalize_resolution,
+            force_recompute=force_recompute,
+            show_progress=True,
+        )
+        backbone_name = extractor.backbone_name
+        pooling_name = extractor.pooling
     embeddings = cached.embeddings
     true_labels = _select_true_labels(manifest)
     unique_true = {lbl for lbl in true_labels if lbl != ""}
@@ -246,6 +277,8 @@ def run_experiment(
 
     for seed in cfg.experiment.seeds:
         explorer_run_data[seed] = {}
+        high_res: dict[str, Any] = {}
+        high_eval_by_method: dict[str, dict[str, Any]] = {}
         if cfg.clustering.run_in_high_dim:
             high_res = run_clustering_suite(
                 embeddings,
@@ -255,15 +288,15 @@ def run_experiment(
                 seed=seed,
                 space="high_dim",
             )
-            clustering_rows.extend(
-                evaluate_clustering_results(
-                    high_res,
-                    embeddings,
-                    true_labels=true_labels,
-                    compute_label_free=cfg.evaluation.compute_label_free,
-                    metric="cosine" if cfg.model.l2_normalize else "euclidean",
-                )
+            high_eval_rows = evaluate_clustering_results(
+                high_res,
+                embeddings,
+                true_labels=true_labels,
+                compute_label_free=cfg.evaluation.compute_label_free,
+                metric="cosine" if cfg.model.l2_normalize else "euclidean",
             )
+            clustering_rows.extend(high_eval_rows)
+            high_eval_by_method = {row["method"]: row for row in high_eval_rows}
 
         reductions = run_reductions(
             embeddings,
@@ -313,17 +346,23 @@ def run_experiment(
             clustering_rows.extend(low_eval_rows)
 
             eval_by_method = {row["method"]: row for row in low_eval_rows}
+            clusterings_payload = {
+                method: {
+                    "labels": res.labels,
+                    "metrics": eval_by_method.get(method, {}),
+                }
+                for method, res in low_res.items()
+            }
+            for method, res in high_res.items():
+                clusterings_payload[f"high_dim_{method}"] = {
+                    "labels": res.labels,
+                    "metrics": high_eval_by_method.get(method, {}),
+                }
             explorer_run_data[seed][red_name] = {
                 "coords": red_res.coords,
                 "distortion": distortion,
                 "projection_metrics": pq_summary,
-                "clusterings": {
-                    method: {
-                        "labels": res.labels,
-                        "metrics": eval_by_method.get(method, {}),
-                    }
-                    for method, res in low_res.items()
-                },
+                "clusterings": clusterings_payload,
             }
 
             if cfg.visualization.export_html:
@@ -353,8 +392,8 @@ def run_experiment(
     if cfg.visualization.export_html:
         explorer_html_path = export_interactive_explorer(
             experiment_name=cfg.experiment.name,
-            backbone=extractor.backbone_name,
-            pooling=extractor.pooling,
+            backbone=backbone_name,
+            pooling=pooling_name,
             manifest=manifest,
             embeddings=embeddings,
             run_data=explorer_run_data,
@@ -387,8 +426,8 @@ def run_experiment(
 
     summary: dict[str, Any] = {
         "experiment": cfg.experiment.name,
-        "backbone": extractor.backbone_name,
-        "pooling": extractor.pooling,
+        "backbone": backbone_name,
+        "pooling": pooling_name,
         "num_samples": int(len(manifest)),
         "embedding_dim": int(embeddings.shape[1]),
         "cache_path": str(cached.cache_path) if cached.cache_path else None,

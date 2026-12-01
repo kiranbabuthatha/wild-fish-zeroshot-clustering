@@ -33,14 +33,14 @@ All manifest scanners automatically skip hidden files and macOS AppleDouble meta
 
 | Dataset Key (Config) | Download Key (`--dataset`) | Role | Region / Habitat | Size & Label Granularity | Access & Source Identifier | Manifest Builder |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `frgt` | `frgt` | RQ1, RQ2 (mask ablation) | Taiwan coral reefs | `27,370` crops + `27,370` masks; `23` classes (`cluster_id`) | Direct `.tar` from [Fish4Knowledge GT](https://homepages.inf.ed.ac.uk/rbf/Fish4Knowledge/GROUNDTRUTH/RECOG/) | `build_frgt_manifest` |
+| `frgt` | `frgt` | RQ1, RQ2 (**FRGT-only mask ablation**) | Taiwan coral reefs | `27,370` crops + `27,370` binary masks (**only dataset with masks**); `23` classes (`cluster_id`) | Direct `.tar` from [Fish4Knowledge GT](https://homepages.inf.ed.ac.uk/rbf/Fish4Knowledge/GROUNDTRUTH/RECOG/) | `build_frgt_manifest` |
 | `ozfish` | `ozfish` | RQ1, RQ2 (cross-dataset) | Australia coastal reefs (BRUVS) | `80,823` crops; `500+` family/genus/species taxa | Manual repo: [open-AIMS/ozfish](https://github.com/open-AIMS/ozfish) / [AIMS DOI](https://doi.org/10.25845/5e28f062c5097) | `build_ozfish_manifest` |
 | `fishwio` | `fishwio` | RQ1, RQ2 (cross-dataset) | Mayotte, W. Indian Ocean | `114,687` reef crops across `152` non-background folders (`124` species/morphs + `8` `_`-prefixed habitats) | Zenodo ([10.5281/zenodo.18600403](https://doi.org/10.5281/zenodo.18600403)) | `build_fishwio_manifest` |
 | `mediterranean` | `mediterranean` | RQ1, RQ2 (species + boxes) | Mallorca, W. Mediterranean | `~1,590` frames, `~18,500` YOLO boxes (`25` classes; species + genus/unid) | Zenodo ([10.5281/zenodo.7534425](https://doi.org/10.5281/zenodo.7534425)) | `build_mediterranean_manifest` |
 | `fjordfish_wild` | `fjordfish` | RQ1, RQ2 (cold-water wild) | Norway & Sweden coastal fjords | `27` North Atlantic classes; **wild RUV frames only** | Zenodo ([10.5281/zenodo.17950781](https://doi.org/10.5281/zenodo.17950781)) | `build_fjordfish_wild_manifest` |
-| `brackish` | `brackish` | RQ2 (turbidity bridge) | Limfjorden, Denmark | `15,084` turbid frames; fish boxes (`fish`, `small_fish`) | Kaggle (`aalborguniversity/brackish-dataset`) | `build_brackish_manifest` |
-| `deepfish` | `deepfish` | RQ2 (habitat/background) | Tropical Australia | Positive habitat frames (`labels == 1`, habitat site labels) | Manual repo: [alzayats/DeepFish](https://github.com/alzayats/DeepFish) | `build_deepfish_manifest` |
-| *(Optional stress)* | `fishinturbidwater` | Turbidity test | Australia estuaries | `51` turbid estuarine videos (`~664` min) | [Jahanbakht et al. 2023](https://doi.org/10.1016/j.ecoinf.2023.102303) | Frame-extraction optional |
+| `brackish` | `brackish` | Auxiliary / Optional (not in core lean species runs) | Limfjorden, Denmark | `15,084` turbid frames; coarse fish boxes (`fish`, `small_fish`) | Kaggle (`aalborguniversity/brackish-dataset`) | `build_brackish_manifest` |
+| `deepfish` | `deepfish` | Auxiliary / Optional (not in core lean species runs) | Tropical Australia | Positive habitat frames (`labels == 1`, habitat site labels) | Manual repo: [alzayats/DeepFish](https://github.com/alzayats/DeepFish) | `build_deepfish_manifest` |
+| *(Optional stress)* | `fishinturbidwater` | Auxiliary / Optional (not in core lean species runs) | Australia estuaries | `51` turbid estuarine videos (`~664` min) | [Jahanbakht et al. 2023](https://doi.org/10.1016/j.ecoinf.2023.102303) | Frame-extraction optional |
 | `hodor` | `hodor` | RQ2 (Baltic Sea wild) | Kiel Fjord, Baltic Sea | Stereo Baltic observatory fish sequences | [PANGAEA 980000](https://doi.org/10.1594/PANGAEA.980000) via `hodor-python` | `build_hodor_manifest` |
 | `schufi` | `schufi` | Target (RQ2) | Baltic Sea (SCHUFI) | Unboxed Baltic Sea partner monitoring frames | University of Rostock / SCHUFI Project | `build_schufi_manifest` |
 
@@ -101,8 +101,9 @@ python scripts/download_datasets.py --list
 
 ---
 
-## 4. Intentionally Excluded Datasets
+## 4. Intentionally Excluded & Reference-Only Datasets
 
+- **`OBSEA` (Francescangeli et al., 2023; Ottaviani et al., 2022):** Kept as a **literature reference only** (`REF ONLY`) for fixed-camera seasonal biofouling and concept drift; excluded from December experimental runs under the focused Lean Plan.
 - **`FishDet-M`:** Excluded from unsupervised fish clustering because it mixes wild underwater datasets with aquarium tank photos and web-scraped `FishNet` imagery and collapses labels to a single `'fish'` class. Its detector comparisons inform cropping only.
 - **`f4k_subset`:** Excluded as a smaller subset redundant with full `frgt`.
 - **Freshwater / Lab Aquaculture Sets (e.g., Jansen et al. 2022):** Excluded to maintain strict marine and brackish wild fish scope across RQ1 and RQ2.

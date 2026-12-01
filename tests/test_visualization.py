@@ -139,6 +139,8 @@ def test_export_interactive_explorer_with_thumbnails_and_masks(tmp_path: Path) -
     assert "body.dark" in html_text
     assert "plotly_dark" in html_text
     assert "fish_atlas_theme" in html_text
+    assert "High-D Space" in html_text
+    assert "V-Measure (High-D)" in html_text
     assert (explorer_dir / "explorer_data.js").is_file()
     json_path = explorer_dir / "explorer_data.json"
     assert json_path.is_file()

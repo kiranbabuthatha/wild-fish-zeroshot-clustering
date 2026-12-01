@@ -119,3 +119,11 @@ cropping:
 
     clustering_df = pd.read_csv(summary["clustering_metrics_path"])
     assert set(clustering_df["space"]) == {"high_dim", "pca", "tsne", "umap"}
+
+    explorer_payload = json.loads(
+        (explorer_html.parent / "explorer_data.json").read_text(encoding="utf-8")
+    )
+    umap_clusterings = explorer_payload["runs"]["42"]["umap"]["clusterings"]
+    assert {"high_dim_ward", "high_dim_hdbscan"}.issubset(umap_clusterings.keys())
+    assert umap_clusterings["high_dim_ward"]["metrics"]["space"] == "high_dim"
+    assert umap_clusterings["high_dim_ward"]["metrics"]["v_measure"] is not None

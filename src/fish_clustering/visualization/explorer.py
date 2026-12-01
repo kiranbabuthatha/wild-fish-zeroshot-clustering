@@ -730,13 +730,31 @@ def _build_explorer_html(experiment_name: str) -> str:
     const clSel = document.getElementById("clustering-select");
     const run = DATA.runs[state.seed][state.reduction];
     const methods = Object.keys(run.clusterings);
+    const lowMethods = methods.filter((m) => !m.startsWith("high_dim_"));
+    const highMethods = methods.filter((m) => m.startsWith("high_dim_"));
     clSel.innerHTML = "";
-    methods.forEach((m) => {{
-      const opt = document.createElement("option");
-      opt.value = m;
-      opt.textContent = m.toUpperCase();
-      clSel.appendChild(opt);
-    }});
+    const appendOptions = (parent, items) => {{
+      items.forEach((m) => {{
+        const opt = document.createElement("option");
+        opt.value = m;
+        opt.textContent = m.toUpperCase();
+        parent.appendChild(opt);
+      }});
+    }};
+    if (highMethods.length > 0) {{
+      if (lowMethods.length > 0) {{
+        const grp2d = document.createElement("optgroup");
+        grp2d.label = "2-D Projection";
+        appendOptions(grp2d, lowMethods);
+        clSel.appendChild(grp2d);
+      }}
+      const grpHd = document.createElement("optgroup");
+      grpHd.label = "High-D Space";
+      appendOptions(grpHd, highMethods);
+      clSel.appendChild(grpHd);
+    }} else {{
+      appendOptions(clSel, methods);
+    }}
     if (!methods.includes(state.clustering)) {{
       state.clustering = methods[0];
     }}
@@ -973,12 +991,13 @@ def _build_explorer_html(experiment_name: str) -> str:
     const m = cl.metrics || {{}};
     const pq = run.projection_metrics || {{}};
     const rq2 = DATA.rq2 || {{}};
+    const isHighDim = m.space === "high_dim" || state.clustering.startsWith("high_dim_");
 
     const kpis = [
       ["Samples", DATA.samples.length],
       ["Clusters", m.n_clusters ?? "n/a"],
       ["Noise", m.n_noise ?? 0],
-      ["V-Measure", fmt(m.v_measure)],
+      [isHighDim ? "V-Measure (High-D)" : "V-Measure", fmt(m.v_measure)],
       ["ARI", fmt(m.ari)],
       ["AMI", fmt(m.ami)],
       ["Silhouette", fmt(m.silhouette)],

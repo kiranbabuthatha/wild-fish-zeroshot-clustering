@@ -8,13 +8,13 @@
 
 This repository contains the base pipeline for evaluating frozen Vision Transformers on wild marine and brackish fish imagery without task-specific training or fine-tuning. Building on Markoff, Bengtson & Ørsted (2026) as the reference study, the codebase is structured around two research questions:
 
-- **RQ1 (Transfer to Wild Fish):** How well do frozen Vision Transformer representations (`DINOv3`, `BioCLIP 2`, `AquaticCLIP`), dimensionality reduction (`PCA`, `openTSNE`, `UMAP`), and clustering methods (`HDBSCAN`, `Ward`, `k-means`, `GMM`) transfer from terrestrial wildlife benchmarks to open wild marine and brackish fish datasets?
-- **RQ2 (SCHUFI & Cross-Dataset Relation):** When open fish datasets and `SCHUFI` Baltic Sea images share the same embedding space, do species group together across datasets, or do images separate by camera, resolution, background, turbidity, or novel local Baltic species?
+- **RQ1 (Transfer to Wild Fish):** How well do frozen Vision Transformer representations (`DINOv3 ViT-B/16`, `1` larger `DINOv3` `ViT-L` or `ViT-H+`, `BioCLIP 2`), dimensionality reduction (`PCA`, `openTSNE`, `UMAP`), and clustering methods (`HDBSCAN` and `Ward` primary, with `k-means` and `GMM` secondary comparators) transfer from terrestrial wildlife benchmarks to curated wild marine and brackish fish subsets (`~500–1,500` crops)?
+- **RQ2 (SCHUFI & Cross-Dataset Relation):** When open fish datasets and cropped `SCHUFI` Baltic Sea images share the same embedding space, do shared species mix together cleanly across cameras under fairness controls (`equalize_resolution: 64px` and locked `SCHUFI` detector cropping), or do images separate by dataset/blur/turbidity/novel Baltic species?
 
 Key methodological controls built into the pipeline:
-- Video/track near-duplicate sampling caps and wild-only dataset filtering (e.g., removing mesocosm cod from `FjordFish` and excluding captive/web subsets from `FishDet-M`).
-- Optional foreground mask check (`FRGT` binary masks) and equalized-resolution control runs.
-- Dual-space evaluation: clustering in 2-D projections and L2-normalized high-D embeddings checked with `Trustworthiness` and `Continuity`, while `RQ2` nearest-neighbor mixing and OOD scoring run directly in the high-dimensional embedding space.
+- Video/track near-duplicate sampling caps (`<= 5` crops per `(video_id, species)`) enabled by default and wild-only dataset filtering (e.g., removing mesocosm cod from `FjordFish` and excluding captive/web subsets from `FishDet-M`).
+- Targeted FRGT-only foreground mask ablation (`27,370` binary masks applied **only** to `FRGT`; all other datasets use standard bounding-box crops) and the `equalize_resolution: 64px` cross-dataset resolution control in RQ2.
+- Dual-space evaluation: clustering in both 2-D projections and L2-normalized high-D embeddings checked with `Trustworthiness`, `Continuity`, and Neighborhood Jaccard (plus auto-logged label-free `DBCV` and `Silhouette`), while `RQ2` nearest-neighbor mixing, frozen `openTSNE` projection, and OOD scoring run directly in the high-dimensional embedding space.
 
 ## Repository Structure
 
@@ -68,7 +68,7 @@ python scripts/run_pipeline.py --config configs/smoke_test.yaml
 ```
 
 3. View the results locally:
-   - **Interactive Web Explorer (Markoff 2026 style with fish thumbnails, high-D neighbors, centroids/hulls, distortion, and OOD overlay):**
+   - **Interactive Web Explorer (Markoff 2026 style with fish thumbnails, `2-D Projection` vs. `High-D Space` clustering dropdown [`HIGH_DIM_WARD`, `HIGH_DIM_HDBSCAN`], live `V-Measure (High-D)` KPIs, high-D neighbors, centroids/hulls, distortion, and OOD overlay):**
      ```bash
      open outputs/visual_atlas/frgt_smoke_test/explorer/index.html
      ```
@@ -121,5 +121,5 @@ See [`data/raw/README.md`](data/raw/README.md) for source links, manual reposito
 1. **Initial Structure (done):** Clean folder layout, dependency setup, and YAML configs.
 2. **Data & Configs (done):** Typed YAML config loader, unified manifest schema, video-cap sampler, background mask toggle, and resolution control.
 3. **Feature Extraction & Reduction (done):** Frozen `DINOv3` (`CLS` and `patch_mean` pooling) + `BioCLIP 2` wrapper, embedding cache, and `openTSNE` out-of-sample projection.
-4. **Metrics, Visual Atlas & Pipeline (done):** `V-measure`/`ARI`/`AMI`/`DBCV`/`silhouette`, `Trustworthiness`/`Continuity`, high-D `kNN` mixing & OOD scores, interactive HTML atlas, runnable `scripts/run_pipeline.py`, and `pytest` unit tests.
+4. **Metrics, Visual Atlas & Pipeline (done):** `V-measure`/`ARI`/`AMI`/`DBCV`/`silhouette`, `Trustworthiness`/`Continuity`, high-D `kNN` mixing & OOD scores, interactive HTML atlas (with `2-D` & `High-D` clustering selector and direct `.npz` cache fast-path), runnable `scripts/run_pipeline.py`, and `pytest` unit tests.
 5. **Frame Cropping (pending detector confirmation):** Wire `scripts/crop_schufi_frames.py` once `Grounding DINO` vs. `FishDet-M` is chosen on Baltic Sea frames.

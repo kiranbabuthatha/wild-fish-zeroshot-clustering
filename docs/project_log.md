@@ -7,9 +7,9 @@ Living log for the Master's thesis codebase (`wild-fish-zeroshot-clustering`, OV
 ## 1. Current Status Snapshot
 
 - **Repository:** `kiranbabuthatha/wild-fish-zeroshot-clustering` (`main`)
-- **Hardware & Runtime:** Apple M4 Pro (`arm64`), Python `3.11.18` (`.venv`), PyTorch `2.15.0`, `timm 1.0.31`, `transformers 5.24.1`
-- **Unit Test Suite:** `20` passing tests (`pytest -v` covering config, data/manifests, sampling, models/cache, DR/clustering, evaluation metrics, visualization, and end-to-end pipeline)
-- **Datasets Ready Locally (`data/raw/`):** `frgt`, `ozfish`, `fishwio`, `mediterranean`, `brackish`, `deepfish`, `fishinturbidwater`
+- **Runtime:** Python `3.11.18` (`.venv`), PyTorch `2.15.0`, `timm 1.0.31`, `transformers 5.24.1`
+- **Unit Test Suite:** `20` passing tests (`pytest -v` covering config, data/manifests, sampling, models/cache, DR/clustering, evaluation metrics, High-D Visual Atlas explorer, and end-to-end pipeline)
+- **Datasets Ready Locally (`data/raw/`):** `frgt`, `ozfish`, `fishwio`, `mediterranean` (plus optional optical checks `brackish`, `deepfish`, `fishinturbidwater`)
 - **Datasets Pending Acquisition:** `fjordfish_wild` (download + exclude IMR Flodevigen mesocosm cod), `hodor` (fetch via `hodor-python`), `schufi` (partner Baltic frames)
 
 ---
@@ -28,6 +28,7 @@ Living log for the Master's thesis codebase (`wild-fish-zeroshot-clustering`, OV
 | `1d18268` | Dark mode & HF DINOv3 fallback | Explorer Dark/Light toggle (`localStorage`), gated HuggingFace `transformers` DINOv3 extractor, `configs/fishwio_dinov3_demo.yaml`, dotfile fix |
 | `3705067` | Metrics & data documentation | `docs/metrics_and_methods.md` (with visual examples) and `docs/data_sources.md` |
 | `9e7d897` | Sampling cap & balanced DINOv3 runs | Per-(video, species) capping, `min_images_per_species` and `top_n_species` filters, real DINOv3 ViT-B/16 benchmarks on `FishWIO` and `FRGT` |
+| `2026-12-01` | High-D Visual Atlas dropdown & cache fast-path | Added `2-D Projection` vs. `High-D Space` clustering selector (`HIGH_DIM_WARD`, `HIGH_DIM_HDBSCAN`), live `V-Measure (High-D)` KPIs, and direct `.npz` cache loading in `run_pipeline.py` |
 
 ---
 
@@ -42,48 +43,34 @@ Living log for the Master's thesis codebase (`wild-fish-zeroshot-clustering`, OV
 
 ---
 
-## 4. Iteration Backlog (Things to Implement Next)
+## 4. Iteration Backlog (Focused 15-Run Lean Plan: 2 Done, 13 Remaining)
 
-### A. Backbone & Pooling Ablations (RQ1)
-- [ ] Install `open-clip-torch` and `pyarrow` into `.venv` and verify `bioclip2_vitl14` (`hf-hub:imageomics/bioclip-2`) on `fishwio_dinov3_demo` and `frgt`.
-- [ ] Benchmark `dinov3_vitl16` (`1024-D`) and `dinov3_vith16plus` (`1280-D`) on `FishWIO`, `FRGT`, and `OzFish`.
-- [ ] Run `cls` vs. `patch_mean` pooling comparison across DINOv3 variants (test whether foreground patch averaging reduces reef background dominance).
-- [ ] Evaluate `AquaticCLIP` alongside `BioCLIP 2` once checkpoint availability is confirmed.
-- [ ] Run multi-seed evaluations (`seeds: [42, 43, 44]`) to report mean +/- std stability for DR and clustering.
+### A. RQ1 Core & Focused Ablations (`11` Runs: `9` Core + `2` Ablations)
+- [ ] Install `open-clip-torch` and `pyarrow` into `.venv` and run `bioclip2_vitl14` (`hf-hub:imageomics/bioclip-2`) on curated `~500–1,500`-crop subsets (`FishWIO`, `FRGT`, and `OzFish` or `FjordFish`).
+- [ ] Benchmark `dinov3_vitl16` (`1024-D`) vs. `dinov3_vith16plus` (`1280-D`) on `fishwio_dinov3_demo` (`900` crops) and lock in **1 larger DINOv3** model alongside `dinov3_vitb16` and `bioclip2_vitl14` across the 3 core datasets (`AquaticCLIP` and full `50k+` sweeps dropped from active runs).
+- [ ] Run `1` `cls` vs. `patch_mean` pooling comparison to check if averaging spatial patch tokens reduces reef/water background leakage.
+- [ ] Evaluate clusters with `V-Measure` and `ARI` (plus auto-logged label-free `DBCV` and `Silhouette` with zero extra sweeps; `Macro-F1` long-tail and separate taxonomy-depth runs dropped).
 
 ### B. Methodological Controls (RQ1 & RQ2)
-- [ ] Run `FRGT` foreground-mask ablation (`use_foreground_mask: false` vs. `true`) on identical sampled crops to quantify reef background leakage.
-- [ ] Run equalized-resolution check (`equalize_resolution: 64` or `112`) on merged `OzFish` + `FishWIO` + `Mediterranean` to isolate resolution cues from morphology.
-- [ ] Fetch `fjordfish` and remove IMR Flodevigen mesocosm cod frames to keep strict wild-only North Atlantic coverage.
+- [ ] Run `1` paired `FRGT`-only foreground-mask ablation (`use_foreground_mask: false` vs. `true`) on identical sampled crops (foreground masking applies **only** to `FRGT` since only `FRGT` provides `27,370` binary masks; all other datasets use bounding-box crops).
+- [ ] Fetch `fjordfish` and remove IMR Flodevigen mesocosm cod frames to keep strict wild-only North Atlantic coverage (`OBSEA` kept as literature reference only).
 
-### C. Cross-Dataset Mixing & Baltic Sea Target Pipeline (RQ2)
-- [ ] Create an RQ2 shared-species YAML config merging `ozfish`, `fishwio`, and `mediterranean` (`compute_rq2_mixing: true`, `filter_shared_species`) to inspect cross-dataset `top1_cross_dataset_accuracy` and `mean_normalized_dataset_entropy`.
-- [ ] Add turbidity stress test comparing `brackish` / `fishinturbidwater` against clear-water reef datasets using high-D k-NN OOD scores.
+### C. RQ2 Cross-Dataset Bridge & Baltic SCHUFI Transfer (`4` Runs)
+- [ ] **RQ2 Runs 1–2 (Resolution Bias Control):** Merge shared-species open benchmarks (`ozfish` + `fishwio` + `mediterranean`) at **native resolution** (Run 1) vs. **`equalize_resolution: 64`** (Run 2) to measure `mean_normalized_dataset_entropy` alongside `top1_cross_dataset_accuracy` & `knn_cross_dataset_precision`.
 - [ ] Fetch fish-active `hodor` sequences (`Kiel Fjord`) and integrate `schufi` frames once partner imagery is staged under `data/raw/schufi/`.
-- [ ] Wire `scripts/crop_schufi_frames.py` (`grounding_dino` vs. `fishdet_m`) to crop unboxed Baltic monitoring frames cleanly.
-- [ ] Verify out-of-sample `openTSNE` placement (`transform_new_points`) of held-out Baltic (`HODOR`/`SCHUFI`) crops onto the open-ocean reference map.
+- [ ] Inspect ~20–50 Baltic frames in Week 1 of December and lock in **1** detector in `scripts/crop_schufi_frames.py` (`grounding_dino` vs. `fishdet_m`).
+- [ ] **RQ2 Runs 3–4 (SCHUFI Projection & OOD):** Project cropped `SCHUFI` frames out-of-sample into frozen `openTSNE` (`transform_new_points`) + High-D k-NN OOD + Visual Atlas using the best `DINOv3` backbone (Run 3) and `BioCLIP 2` (Run 4).
 
 ### D. Explorer & Thesis Reporting Polish
-- [ ] Add multi-backbone comparison view to `explorer/index.html` (or generate per-backbone comparison table + summary scripts under `scripts/`).
-- [ ] Add script to export LaTeX-formatted summary tables directly from `outputs/metrics/*/clustering_metrics.csv` and `projection_metrics.csv`.
+- [ ] Multi-backbone comparison summary script under `scripts/` exporting clean LaTeX/CSV tables directly from `outputs/metrics/*/clustering_metrics.csv` and `projection_metrics.csv`.
 - [ ] Prepare an anonymized open-dataset build of the interactive explorer (excluding partner-restricted `SCHUFI` images) for GitHub Pages preview if desired.
 
 ---
 
 ## 5. Open Questions and Decisions
 
-1. **DINOv3 with higher dimensions (`ViT-L/16` `1024-D`, `ViT-H+/16` `1280-D`, `ViT-7B` `4096-D`): will local Apple M4 Pro work, or do we need Google / University GPU access?**
-   - **What runs locally on Apple M4 Pro (via PyTorch `mps` Metal GPU):**
-     Because all backbones run **frozen inference only** (no training or gradients) and embeddings are cached to `.npz` once per image set, `dinov3_vitb16` (`768-D`, `~86M` params), `dinov3_vitl16` (`1024-D`, `~300M` params), and curated subsets (`~1k-10k` crops) of `dinov3_vith16plus` (`1280-D`, `~840M` params, the top backbone in Markoff et al. 2026) can run locally in Terminal with PyTorch `mps` using moderate batch sizes (`batch_size: 16` or `32`). Note: run directly in native macOS Terminal so Metal `mps` is enabled (`torch.backends.mps.is_available() == True`).
-   - **When external GPU (OVGU University Cluster or Google Colab Pro) becomes necessary:**
-     - Extracting full multi-dataset corpora at scale (`50,000-200,000+` un-sampled crops across `OzFish`, `FishWIO`, `FRGT`, and `DeepFish`), OR
-     - Evaluating ultra-large `DINOv3-7B` (`4096-D`, multi-GB weights needing `>= 16-24 GB` dedicated VRAM in fp16/bf16).
-   - **Action to verify next:** Benchmark `dinov3_vitl16` and `dinov3_vith16plus` on `fishwio_dinov3_demo` (`900` images) natively in Terminal on M4 Pro (`mps`) to record runtime and peak memory, and simultaneously confirm OVGU / FIN compute cluster GPU access (e.g. A100/L40S/H100) vs. Google Colab Pro for full multi-dataset sweeps.
-
-2. **Detector choice for unboxed Baltic frames (`SCHUFI` / `HODOR`):** Confirm with supervisors (`Grounding DINO` zero-shot prompt vs. `FishDet-M` supervised detector) before implementing `scripts/crop_schufi_frames.py`.
-
-3. **Domain-specific vision-language backbones (`BioCLIP 2` vs. `AquaticCLIP`):** Confirm whether `AquaticCLIP` weights are publicly accessible and compatible with `open_clip` / `transformers` alongside `BioCLIP 2`.
-
-4. **`SCHUFI` evaluation design (`RQ2`):** Confirm whether partial species annotations or expert biology spot-checks will be used to validate `SCHUFI` cross-dataset neighbor matches and OOD flags.
-
-5. **Public Visual Atlas hosting:** Decide whether to publish anonymized open-dataset explorer outputs (`FRGT`, `FishWIO`, `OzFish`) on GitHub Pages while keeping partner `SCHUFI` imagery strictly local.
+1. **Larger DINOv3 backbone choice (`1` model beside `dinov3_vitb16` & `bioclip2_vitl14`):**
+   - Benchmark `dinov3_vitl16` (`1024-D`, `~300M` params) and `dinov3_vith16plus` (`1280-D`, `~840M` params) on the `900`-crop `fishwio_dinov3_demo` subset with frozen `.npz` caching and lock in **1 larger DINOv3** for the remaining curated `~0.5k–1.5k` subset runs (no `50k+` or `DINOv3-7B` sweeps required in the Lean Plan).
+2. **Single detector choice for unboxed Baltic frames (`SCHUFI` / `HODOR`):** Confirm preference (`Grounding DINO` zero-shot prompt vs. `FishDet-M` supervised detector) after a ~20–50 frame visual side-by-side check on Baltic imagery.
+3. **`SCHUFI` handoff & Visual Atlas validation (`RQ2`):** Confirm December raw frame transfer date and biologist availability to spot-check OOD flags and Original/Neighbors directly inside the Interactive Visual Atlas.
+4. **Public Visual Atlas hosting:** Decide whether to publish anonymized open-dataset explorer outputs (`FRGT`, `FishWIO`, `OzFish`) on GitHub Pages while keeping partner `SCHUFI` imagery strictly local.
