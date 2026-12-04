@@ -50,12 +50,27 @@ BACKBONE_SPECS: dict[str, BackboneSpec] = {
         description="DINOv3 ViT-H+/16 self-supervised backbone pretrained on LVD-1689M.",
         hf_model_id="facebook/dinov3-vith16plus-pretrain-lvd1689m",
     ),
+    "dinov3_vit7b16": BackboneSpec(
+        name="dinov3_vit7b16",
+        family="timm",
+        model_id="vit_7b_patch16_dinov3.lvd1689m",
+        default_image_size=224,
+        description="DINOv3 ViT-7B/16 self-supervised backbone pretrained on LVD-1689M.",
+        hf_model_id="facebook/dinov3-vit7b16-pretrain-lvd1689m",
+    ),
     "bioclip2_vitl14": BackboneSpec(
         name="bioclip2_vitl14",
         family="open_clip",
         model_id="hf-hub:imageomics/bioclip-2",
         default_image_size=224,
         description="BioCLIP 2 ViT-L/14 biological vision-language encoder.",
+    ),
+    "bioclip25_vith14": BackboneSpec(
+        name="bioclip25_vith14",
+        family="open_clip",
+        model_id="hf-hub:imageomics/bioclip-2.5-vith14",
+        default_image_size=224,
+        description="BioCLIP 2.5 Huge ViT-H/14 biological vision-language encoder.",
     ),
     "dinov2_vitb14": BackboneSpec(
         name="dinov2_vitb14",
@@ -215,8 +230,22 @@ class HuggingFaceViTExtractor(BaseFeatureExtractor):
 
         hf_id = spec.hf_model_id or spec.model_id
         self._torch = torch
+        use_bf16 = self.device in {"mps", "cuda"} and spec.name in {
+            "dinov3_vith16plus",
+            "dinov3_vit7b16",
+        }
+        self._dtype = torch.bfloat16 if use_bf16 else torch.float32
         self.processor = AutoImageProcessor.from_pretrained(hf_id)
-        self.model = AutoModel.from_pretrained(hf_id)
+        load_kwargs: dict[str, object] = {"low_cpu_mem_usage": True}
+        if use_bf16:
+            load_kwargs["dtype"] = torch.bfloat16
+        try:
+            self.model = AutoModel.from_pretrained(hf_id, **load_kwargs)
+        except TypeError:
+            load_kwargs.pop("dtype", None)
+            if use_bf16:
+                load_kwargs["torch_dtype"] = torch.bfloat16
+            self.model = AutoModel.from_pretrained(hf_id, **load_kwargs)
         self.model.eval()
         for param in self.model.parameters():
             param.requires_grad = False
@@ -237,7 +266,7 @@ class HuggingFaceViTExtractor(BaseFeatureExtractor):
         except (TypeError, ValueError):
             inputs = self.processor(images=rgb_images, return_tensors="pt")
 
-        pixel_values = inputs["pixel_values"].to(self.device)
+        pixel_values = inputs["pixel_values"].to(device=self.device, dtype=self._dtype)
         with self._torch.inference_mode():
             outputs = self.model(pixel_values=pixel_values)
             if self.pooling == "patch_mean":
@@ -249,7 +278,12 @@ class HuggingFaceViTExtractor(BaseFeatureExtractor):
             else:
                 pooled = outputs.last_hidden_state[:, 0, :]
 
-        return pooled.detach().cpu().numpy().astype(np.float32, copy=False)
+        arr = pooled.float().detach().cpu().numpy().astype(np.float32, copy=False)
+        if not np.isfinite(arr).all():
+            raise RuntimeError(
+                f"Non-finite (NaN/Inf) embeddings produced by {self.backbone_name} on device={self.device}"
+            )
+        return arr
 
 
 class OpenCLIPExtractor(BaseFeatureExtractor):
@@ -279,7 +313,8 @@ class OpenCLIPExtractor(BaseFeatureExtractor):
         import torch
 
         self._torch = torch
-        model_id = spec.model_id if pretrained else "ViT-L-14"
+        fallback_arch = "ViT-H-14" if "vith14" in spec.name else "ViT-L-14"
+        model_id = spec.model_id if pretrained else fallback_arch
         model, _, preprocess = open_clip.create_model_and_transforms(model_id)
         model.eval()
         for param in model.parameters():
@@ -300,7 +335,7 @@ class OpenCLIPExtractor(BaseFeatureExtractor):
         with self._torch.inference_mode():
             feats = self.model.encode_image(batch)
 
-        return feats.detach().cpu().numpy().astype(np.float32, copy=False)
+        return feats.float().detach().cpu().numpy().astype(np.float32, copy=False)
 
 
 def create_extractor(
@@ -320,6 +355,13 @@ def create_extractor(
     resolved_device = resolve_device(device)
 
     if spec.family == "timm":
+        if pretrained and spec.hf_model_id and spec.name in {"dinov3_vith16plus", "dinov3_vit7b16"}:
+            return HuggingFaceViTExtractor(
+                spec,
+                pooling=pooling,
+                device=resolved_device,
+                image_size=image_size,
+            )
         try:
             return TimmViTExtractor(
                 spec,

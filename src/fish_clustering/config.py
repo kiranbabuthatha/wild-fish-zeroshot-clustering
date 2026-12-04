@@ -43,6 +43,9 @@ class DataConfig:
     max_images_per_species: int | None = None
     min_images_per_species: int | None = None
     top_n_species: int | None = None
+    species_level_only: bool = False
+    shared_species_min_datasets: int | None = None
+    query_datasets: list[str] = field(default_factory=list)
     use_foreground_mask: bool = False
     equalize_resolution: int | None = None
 
@@ -59,6 +62,8 @@ class DataConfig:
             raise ValueError("data.min_images_per_species must be positive or null.")
         if self.top_n_species is not None and self.top_n_species <= 0:
             raise ValueError("data.top_n_species must be positive or null.")
+        if self.shared_species_min_datasets is not None and self.shared_species_min_datasets < 1:
+            raise ValueError("data.shared_species_min_datasets must be >= 1 or null.")
         if isinstance(self.equalize_resolution, bool):
             raise ValueError("data.equalize_resolution must be an integer pixel size or null.")
         if self.equalize_resolution is not None and self.equalize_resolution <= 0:

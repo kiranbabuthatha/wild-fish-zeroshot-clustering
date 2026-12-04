@@ -55,12 +55,14 @@ def test_backbone_registry_and_validation() -> None:
     supported = list_supported_backbones()
     assert "dinov3_vitb16" in supported
     assert "dinov3_vitl16" in supported
+    assert "dinov3_vit7b16" in supported
     assert "bioclip2_vitl14" in supported
+    assert "bioclip25_vith14" in supported
     assert len(supported) == len(BACKBONE_SPECS)
 
-    spec = get_backbone_spec("bioclip2_vitl14")
+    spec = get_backbone_spec("bioclip25_vith14")
     assert spec.family == "open_clip"
-    assert spec.model_id == "hf-hub:imageomics/bioclip-2"
+    assert spec.model_id == "hf-hub:imageomics/bioclip-2.5-vith14"
 
     dinov3_spec = get_backbone_spec("dinov3_vitb16")
     assert dinov3_spec.hf_model_id == "facebook/dinov3-vitb16-pretrain-lvd1689m"

@@ -306,3 +306,52 @@ def test_build_fjordfish_wild_manifest_filters_mesocosm_and_nonfish(tmp_path: Pa
     unid = df[df["label_raw"] == "labrids_unknown"].iloc[0]
     assert unid["family"] == "Labridae"
     assert bool(unid["is_species_level"]) is False
+
+
+def test_sampling_shared_species_balanced() -> None:
+    rows = []
+    # Dominant single-dataset species in ozfish only.
+    for i in range(10):
+        rows.append(
+            {
+                "image_id": f"oz_only_{i}",
+                "dataset": "ozfish",
+                "species": "OnlyOz fish",
+                "label_raw": "OnlyOz fish",
+                "video_id": "",
+                "is_species_level": True,
+            }
+        )
+    # Shared species skewed toward ozfish (8 ozfish vs 3 fishwio).
+    for i in range(8):
+        rows.append(
+            {
+                "image_id": f"oz_sh_{i}",
+                "dataset": "ozfish",
+                "species": "Shared fish",
+                "label_raw": "Shared fish",
+                "video_id": "",
+                "is_species_level": True,
+            }
+        )
+    for i in range(3):
+        rows.append(
+            {
+                "image_id": f"fw_sh_{i}",
+                "dataset": "fishwio",
+                "species": "Shared fish",
+                "label_raw": "Shared fish",
+                "video_id": "",
+                "is_species_level": True,
+            }
+        )
+    out = apply_sampling_filters(
+        pd.DataFrame(rows),
+        species_level_only=True,
+        shared_species_min_datasets=2,
+        top_n_species=1,
+        max_images_per_species=2,
+        seed=42,
+    )
+    assert set(out["species"]) == {"Shared fish"}
+    assert out.groupby("dataset").size().to_dict() == {"fishwio": 2, "ozfish": 2}

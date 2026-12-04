@@ -12,9 +12,14 @@ import numpy as np
 import pandas as pd
 from PIL import Image
 
-from fish_clustering.clustering import run_clustering_suite, run_reductions
+from fish_clustering.clustering import (
+    ReducerResult,
+    run_clustering_suite,
+    run_reductions,
+    transform_new_points,
+)
 from fish_clustering.config import ThesisConfig, load_config
-from fish_clustering.data import apply_sampling_filters, build_manifest
+from fish_clustering.data import apply_sampling_filters, build_manifest, cap_crops_per_video, cap_images_per_species
 from fish_clustering.evaluation import (
     compute_cross_dataset_species_match,
     compute_dataset_mixing_entropy,
@@ -157,14 +162,42 @@ def run_experiment(
 ) -> dict[str, Any]:
     """Run extraction, reduction, clustering, evaluation, and atlas export for a ThesisConfig."""
     raw_manifest = _load_or_build_manifest(cfg, skip_missing=skip_missing)
-    manifest = apply_sampling_filters(
-        raw_manifest,
-        max_crops_per_video=cfg.data.max_crops_per_video,
-        min_images_per_species=cfg.data.min_images_per_species,
-        top_n_species=cfg.data.top_n_species,
-        max_images_per_species=cfg.data.max_images_per_species,
-        seed=cfg.experiment.seeds[0],
-    )
+    query_set = {str(d).strip() for d in cfg.data.query_datasets if str(d).strip()}
+    if query_set:
+        is_query_raw = raw_manifest["dataset"].astype(str).isin(query_set)
+        ref_manifest = apply_sampling_filters(
+            raw_manifest.loc[~is_query_raw].reset_index(drop=True),
+            species_level_only=cfg.data.species_level_only,
+            max_crops_per_video=cfg.data.max_crops_per_video,
+            min_images_per_species=cfg.data.min_images_per_species,
+            top_n_species=cfg.data.top_n_species,
+            max_images_per_species=cfg.data.max_images_per_species,
+            shared_species_min_datasets=cfg.data.shared_species_min_datasets,
+            seed=cfg.experiment.seeds[0],
+        )
+        query_manifest = cap_crops_per_video(
+            raw_manifest.loc[is_query_raw].reset_index(drop=True),
+            cfg.data.max_crops_per_video,
+            seed=cfg.experiment.seeds[0],
+        )
+        query_manifest = cap_images_per_species(
+            query_manifest,
+            cfg.data.max_images_per_species,
+            seed=cfg.experiment.seeds[0],
+            per_dataset=True,
+        )
+        manifest = pd.concat([ref_manifest, query_manifest], ignore_index=True)
+    else:
+        manifest = apply_sampling_filters(
+            raw_manifest,
+            species_level_only=cfg.data.species_level_only,
+            max_crops_per_video=cfg.data.max_crops_per_video,
+            min_images_per_species=cfg.data.min_images_per_species,
+            top_n_species=cfg.data.top_n_species,
+            max_images_per_species=cfg.data.max_images_per_species,
+            shared_species_min_datasets=cfg.data.shared_species_min_datasets,
+            seed=cfg.experiment.seeds[0],
+        )
     if manifest.empty:
         raise ValueError("Manifest contains 0 samples after applying configured sampling filters.")
 
@@ -266,6 +299,36 @@ def run_experiment(
             )
             rq2_summary["mean_schufi_vs_open_ood"] = float(np.mean(schufi_ood))
 
+        is_query = np.asarray([d in query_set for d in datasets_col], dtype=bool) if query_set else np.zeros(len(manifest), dtype=bool)
+        if np.any(is_query) and np.any(~is_query):
+            from sklearn.neighbors import NearestNeighbors
+
+            query_ood = compute_knn_ood_scores(
+                embeddings[~is_query],
+                embeddings[is_query],
+                k_neighbors=cfg.evaluation.k_neighbors,
+            )
+            ood_scores[is_query] = query_ood
+            ref_idx = np.where(~is_query)[0]
+            qry_idx = np.where(is_query)[0]
+            nn_ref = NearestNeighbors(n_neighbors=1, metric="cosine").fit(embeddings[ref_idx])
+            dists1, nbr1 = nn_ref.kneighbors(embeddings[qry_idx], return_distance=True)
+            matched_lbls = [
+                true_labels[int(ref_idx[int(n_i[0])])] or datasets_col[int(ref_idx[int(n_i[0])])]
+                for n_i in nbr1
+            ]
+            top_matches = pd.Series(matched_lbls).value_counts().head(10).to_dict()
+            rq2_summary["n_query_samples"] = int(len(qry_idx))
+            rq2_summary["query_datasets"] = sorted(query_set)
+            rq2_summary["mean_query_vs_open_ood"] = float(np.mean(query_ood))
+            rq2_summary["p90_query_vs_open_ood"] = float(np.percentile(query_ood, 90))
+            rq2_summary["mean_ref_self_knn_ood"] = float(np.mean(ood_scores[~is_query]))
+            rq2_summary["query_top1_nearest_reference_species"] = {
+                str(k): int(v) for k, v in top_matches.items()
+            }
+    else:
+        is_query = np.zeros(len(manifest), dtype=bool)
+
     clustering_rows: list[dict[str, Any]] = []
     projection_rows: list[dict[str, Any]] = []
     vis_paths: list[str] = []
@@ -298,15 +361,39 @@ def run_experiment(
             clustering_rows.extend(high_eval_rows)
             high_eval_by_method = {row["method"]: row for row in high_eval_rows}
 
-        reductions = run_reductions(
-            embeddings,
-            methods=cfg.reduction.methods,
-            n_components=cfg.reduction.n_components,
-            tsne_perplexity=cfg.reduction.tsne_perplexity,
-            umap_n_neighbors=cfg.reduction.umap_n_neighbors,
-            umap_min_dist=cfg.reduction.umap_min_dist,
-            seed=seed,
-        )
+        if np.any(is_query) and np.any(~is_query):
+            ref_reductions = run_reductions(
+                embeddings[~is_query],
+                methods=cfg.reduction.methods,
+                n_components=cfg.reduction.n_components,
+                tsne_perplexity=cfg.reduction.tsne_perplexity,
+                umap_n_neighbors=cfg.reduction.umap_n_neighbors,
+                umap_min_dist=cfg.reduction.umap_min_dist,
+                seed=seed,
+            )
+            reductions = {}
+            for red_name, ref_res in ref_reductions.items():
+                full_coords = np.zeros((len(manifest), ref_res.n_components), dtype=np.float32)
+                full_coords[~is_query] = ref_res.coords
+                full_coords[is_query] = transform_new_points(ref_res, embeddings[is_query])
+                reductions[red_name] = ReducerResult(
+                    method=ref_res.method,
+                    coords=full_coords,
+                    n_components=ref_res.n_components,
+                    seed=ref_res.seed,
+                    params=ref_res.params,
+                    model=ref_res.model,
+                )
+        else:
+            reductions = run_reductions(
+                embeddings,
+                methods=cfg.reduction.methods,
+                n_components=cfg.reduction.n_components,
+                tsne_perplexity=cfg.reduction.tsne_perplexity,
+                umap_n_neighbors=cfg.reduction.umap_n_neighbors,
+                umap_min_dist=cfg.reduction.umap_min_dist,
+                seed=seed,
+            )
 
         for red_name, red_res in reductions.items():
             distortion: np.ndarray | None = None

@@ -77,8 +77,10 @@ def cap_images_per_species(
     df: pd.DataFrame,
     max_per_species: int | None,
     seed: int = 42,
+    *,
+    per_dataset: bool = False,
 ) -> pd.DataFrame:
-    """Cap images per species label to reduce long-tail class imbalance."""
+    """Cap images per species label (optionally per dataset) to reduce class imbalance."""
     if max_per_species is None:
         return df.copy()
     if max_per_species <= 0:
@@ -87,7 +89,7 @@ def cap_images_per_species(
         return df.copy()
 
     keys = [
-        _resolve_class_key(ds, sp, raw_lbl, idx)
+        (f"{ds}::{_resolve_class_key(ds, sp, raw_lbl, idx)}" if per_dataset else _resolve_class_key(ds, sp, raw_lbl, idx))
         for idx, (ds, sp, raw_lbl) in enumerate(
             zip(df["dataset"], df["species"], df["label_raw"])
         )
@@ -124,8 +126,10 @@ def filter_min_images_per_species(
 def filter_top_n_species(
     df: pd.DataFrame,
     top_n: int | None,
+    *,
+    balance_by_dataset: bool = False,
 ) -> pd.DataFrame:
-    """Retain rows belonging to the top_n most frequent species/classes."""
+    """Retain rows belonging to the top_n most frequent (or best multi-dataset balanced) species."""
     if top_n is None:
         return df.copy()
     if top_n <= 0:
@@ -142,8 +146,17 @@ def filter_top_n_species(
         ],
         index=df.index,
     )
-    counts = keys.value_counts()
-    ranked = sorted(counts.items(), key=lambda item: (-int(item[1]), str(item[0])))
+    if balance_by_dataset and df["dataset"].nunique() > 1:
+        tmp = pd.DataFrame({"key": keys, "dataset": df["dataset"]})
+        min_per_key = tmp.groupby(["key", "dataset"]).size().groupby("key").min()
+        total_per_key = keys.value_counts()
+        ranked = sorted(
+            min_per_key.items(),
+            key=lambda item: (-int(item[1]), -int(total_per_key[item[0]]), str(item[0])),
+        )
+    else:
+        counts = keys.value_counts()
+        ranked = sorted(counts.items(), key=lambda item: (-int(item[1]), str(item[0])))
     keep_keys = {k for k, _ in ranked[:top_n]}
     return df.loc[keys.isin(keep_keys)].reset_index(drop=True)
 
@@ -184,14 +197,24 @@ def apply_sampling_filters(
     shared_species_min_datasets: int | None = None,
     seed: int = 42,
 ) -> pd.DataFrame:
-    """Apply taxonomic, duplicate-video, class-support, and cap filters in order."""
+    """Apply taxonomic, duplicate-video, shared-species, class-support, and cap filters cleanly."""
     filtered = df.copy()
     if species_level_only:
         filtered = filter_species_level(filtered)
     filtered = cap_crops_per_video(filtered, max_crops_per_video, seed=seed)
-    filtered = filter_min_images_per_species(filtered, min_images_per_species)
-    filtered = filter_top_n_species(filtered, top_n_species)
-    filtered = cap_images_per_species(filtered, max_images_per_species, seed=seed)
+    is_cross_dataset = shared_species_min_datasets is not None
     if shared_species_min_datasets is not None:
         filtered = filter_shared_species(filtered, min_datasets=shared_species_min_datasets)
+    filtered = filter_min_images_per_species(filtered, min_images_per_species)
+    filtered = filter_top_n_species(
+        filtered,
+        top_n_species,
+        balance_by_dataset=is_cross_dataset,
+    )
+    filtered = cap_images_per_species(
+        filtered,
+        max_images_per_species,
+        seed=seed,
+        per_dataset=is_cross_dataset,
+    )
     return filtered.reset_index(drop=True)

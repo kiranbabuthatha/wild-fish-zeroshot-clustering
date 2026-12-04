@@ -6,9 +6,9 @@ Living log for the Master's thesis codebase (`wild-fish-zeroshot-clustering`, OV
 
 ## 1. Current Status Snapshot
 
-- **Repository:** `kiranbabuthatha/wild-fish-zeroshot-clustering` (`main`)
-- **Runtime:** Python `3.11.18` (`.venv`), PyTorch `2.15.0`, `timm 1.0.31`, `transformers 5.24.1`
-- **Unit Test Suite:** `22` passing tests (`pytest -v` covering config, data/manifests, sampling, models/cache, DR/clustering, evaluation metrics, High-D Visual Atlas explorer, and end-to-end pipeline)
+- **Repository:** `kiranbabuthatha/wild-fish-zeroshot-clustering` (branch `RQ1_RQ2_tests`, branched from `main` `8ab6be7`)
+- **Runtime:** Python `3.11.18` (`.venv`), PyTorch `2.15.0`, `timm 1.0.31`, `transformers 5.24.1`, `open-clip-torch 4.2.2`, `pyarrow 26.0.1`
+- **Unit Test Suite:** `24` passing tests (`pytest -v` covering config, data/manifests, balanced shared-species sampling, models/cache including `BioCLIP 2.5 Huge` & `DINOv3 ViT-7B/16`, `PCA`/`openTSNE`/`UMAP` out-of-sample projection, clustering, `query_datasets` OOD, and Visual Atlas export)
 - **Datasets Ready Locally (`data/raw/`):** `frgt`, `ozfish`, `fishwio`, `mediterranean`, `fjordfish_wild` (`5,520` wild boxes / `430` Flodevigen mesocosm frames excluded), `hodor` (`300` frames across `25` fish-active Baltic sequences), plus optional optical checks (`brackish`, `deepfish`, `fishinturbidwater`)
 - **Datasets Pending Acquisition:** `schufi` (partner Baltic frames from University of Rostock)
 
@@ -29,6 +29,7 @@ Living log for the Master's thesis codebase (`wild-fish-zeroshot-clustering`, OV
 | `3705067` | Metrics & data documentation | `docs/metrics_and_methods.md` (with visual examples) and `docs/data_sources.md` |
 | `9e7d897` | Sampling cap & balanced DINOv3 runs | Per-(video, species) capping, `min_images_per_species` and `top_n_species` filters, real DINOv3 ViT-B/16 benchmarks on `FishWIO` and `FRGT` |
 | `2026-12-01` | High-D Visual Atlas dropdown & cache fast-path | Added `2-D Projection` vs. `High-D Space` clustering selector (`HIGH_DIM_WARD`, `HIGH_DIM_HDBSCAN`), live `V-Measure (High-D)` KPIs, and direct `.npz` cache loading in `run_pipeline.py` |
+| `2026-12-04` | Lean RQ1 & RQ2 execution (`RQ1_RQ2_tests`) | Added `bioclip25_vith14` & `dinov3_vit7b16` loaders (`bfloat16` on MPS), `Grounding DINO` cropping (`130` `HODOR` boxes), `query_datasets` out-of-sample `RQ2` OOD, completed `19` runs (`R01–R15` + paired ablations/models), and compiled [`docs/rq1_rq2_results.md`](rq1_rq2_results.md) |
 
 ---
 
@@ -38,31 +39,39 @@ Living log for the Master's thesis codebase (`wild-fish-zeroshot-clustering`, OV
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :---: |
 | 2026-11-26 | `fishwio_dinov3_demo` | `dinov3_vitb16` (`cls`, `768-D`) | `FishWIO` (`900` crops, `30` species, `20-30`/sp) | UMAP `0.837` / `0.646` (`k=31`) | UMAP Ward `0.870` / `0.747` | `0.809` / `0.600` | `0.967` / `0.950` |
 | 2026-11-26 | `smoke_test` | `dinov3_vitb16` (`cls`, `768-D`) | `FRGT` (`456` crops, `23` classes, `<=20`/cls) | UMAP `0.823` / `0.626` (`k=27`) | UMAP GMM `0.839` / `0.671` | `0.795` / `0.573` | `0.976` / `0.969` |
+| 2026-12-04 | `r03_fjordfish_dinov3_vitb16` | `dinov3_vitb16` (`cls`, `768-D`) | `FjordFish Wild` (`690` crops, `13` species) | UMAP `0.032` / `0.003` (`k=2`) | — | `0.354` / `0.168` | `0.928` / `0.900` |
+| 2026-12-04 | `r04_fishwio_dinov3_vith16plus` | `dinov3_vith16plus` (`cls`, `1280-D`, `bfloat16`) | `FishWIO` (`900` crops, `30` species) | UMAP `0.718` / `0.320` (`k=16`) | — | `0.737` / `0.465` | `0.978` / `0.969` |
+| 2026-12-04 | `r05_frgt_dinov3_vith16plus` | `dinov3_vith16plus` (`cls`, `1280-D`, `bfloat16`) | `FRGT` (`456` crops, `23` classes) | UMAP `0.748` / `0.444` (`k=30`) | — | `0.760` / `0.533` | `0.974` / `0.951` |
+| 2026-12-04 | `r06_fjordfish_dinov3_vith16plus` | `dinov3_vith16plus` (`cls`, `1280-D`, `bfloat16`) | `FjordFish Wild` (`690` crops, `13` species) | UMAP `0.503` / `0.186` (`k=5`) | — | `0.536` / `0.322` | `0.956` / `0.951` |
+| 2026-12-04 | `r07_fishwio_bioclip25` | `bioclip25_vith14` (`cls`, `1024-D`) | `FishWIO` (`900` crops, `30` species) | UMAP `0.740` / `0.419` (`k=32`) | — | `0.730` / `0.417` | `0.982` / `0.960` |
+| 2026-12-04 | `r08_frgt_bioclip25` | `bioclip25_vith14` (`cls`, `1024-D`) | `FRGT` (`456` crops, `23` classes) | UMAP `0.847` / `0.660` (`k=29`) | — | `0.854` / `0.667` | `0.986` / `0.976` |
+| 2026-12-04 | `r09_fjordfish_bioclip25` | `bioclip25_vith14` (`cls`, `1024-D`) | `FjordFish Wild` (`690` crops, `13` species) | UMAP `0.388` / `0.149` (`k=13`) | — | `0.392` / `0.197` | `0.945` / `0.939` |
 
-*Add new rows above whenever running a new backbone (`dinov3_vitl16`, `dinov3_vith16plus`, `bioclip2_vitl14`), pooling (`patch_mean`), mask ablation, or multi-dataset RQ2 sweep.*
+*See [`docs/rq1_rq2_results.md`](rq1_rq2_results.md) and `outputs/metrics/summary_tables/` for full ablation (`R10`/`R10b`, `R11`/`R11b`) and `RQ2` (`R12–R15`) tables.*
 
 ---
 
-## 4. Iteration Backlog (Focused 15-Run Lean Plan: 2 Done, 13 Remaining)
+## 4. Iteration Backlog (Lean Plan Executed on `RQ1_RQ2_tests`; Partner `SCHUFI` Pending)
 
-### A. RQ1 Core & Focused Ablations (`11` Runs: `9` Core + `2` Ablations)
-- [ ] Install `open-clip-torch` and `pyarrow` into `.venv` and run `bioclip2_vitl14` (`hf-hub:imageomics/bioclip-2`) on curated `~500–1,500`-crop subsets (`FishWIO`, `FRGT`, and `OzFish` or `FjordFish`).
-- [ ] Benchmark `dinov3_vitl16` (`1024-D`) vs. `dinov3_vith16plus` (`1280-D`) on `fishwio_dinov3_demo` (`900` crops) and lock in **1 larger DINOv3** model alongside `dinov3_vitb16` and `bioclip2_vitl14` across the 3 core datasets (`AquaticCLIP` and full `50k+` sweeps dropped from active runs).
-- [ ] Run `1` `cls` vs. `patch_mean` pooling comparison to check if averaging spatial patch tokens reduces reef/water background leakage.
-- [ ] Evaluate clusters with `V-Measure` and `ARI` (plus auto-logged label-free `DBCV` and `Silhouette` with zero extra sweeps; `Macro-F1` long-tail and separate taxonomy-depth runs dropped).
+### A. RQ1 Core & Focused Ablations (`13` Runs Complete)
+- [x] Install `open-clip-torch` and `pyarrow` into `.venv` and run `bioclip25_vith14` (`hf-hub:imageomics/bioclip-2.5-vith14`) across `FishWIO` (`R07`), `FRGT` (`R08`), and `FjordFish Wild` (`R09`).
+- [x] Run `dinov3_vith16plus` (`1280-D`, `bfloat16` on MPS, `44.1s–107.0s`/run) across `FishWIO` (`R04`), `FRGT` (`R05`), and `FjordFish Wild` (`R06`); also logged local Apple M4 Pro (`24 GB` unified RAM) hardware feasibility for `dinov3_vit7b16` (`6` shards / `26.86 GB` FP32 = `~13.43 GB` `bfloat16` weights alone vs. `~13.73 GiB` free+inactive memory before swap, plus HF Xet download throttled to `71–127 kB/s` at `8.44 GB` after `30+ min`, so local `ViT-7B/16` execution was aborted and kept for HPC/GPU nodes).
+- [x] Run `cls` vs. `patch_mean` pooling ablations on `FishWIO` (`R11` `ViT-B/16`, `R11b` `ViT-H+/16`).
+- [x] Evaluate clusters with `V-Measure`, `ARI`, `AMI`, and label-free `DBCV`/`Silhouette`.
 
 ### B. Methodological Controls (RQ1 & RQ2)
-- [ ] Run `1` paired `FRGT`-only foreground-mask ablation (`use_foreground_mask: false` vs. `true`) on identical sampled crops (foreground masking applies **only** to `FRGT` since only `FRGT` provides `27,370` binary masks; all other datasets use bounding-box crops).
+- [x] Run paired `FRGT`-only foreground-mask ablations (`R10` `ViT-B/16`, `R10b` `ViT-H+/16`).
 - [x] Fetch `fjordfish` (`FjordFish.zip`) and filter out the `430` IMR Flodevigen `2448x2048` mesocosm cod frames (and non-fish decapods) in `build_fjordfish_wild_manifest` (`5,520` wild fish boxes across `2,538` RUV frames; `OBSEA` kept as literature reference only).
 
-### C. RQ2 Cross-Dataset Bridge & Baltic SCHUFI Transfer (`4` Runs)
-- [ ] **RQ2 Runs 1–2 (Resolution Bias Control):** Merge shared-species open benchmarks (`ozfish` + `fishwio` + `mediterranean`) at **native resolution** (Run 1) vs. **`equalize_resolution: 64`** (Run 2) to measure `mean_normalized_dataset_entropy` alongside `top1_cross_dataset_accuracy` & `knn_cross_dataset_precision`.
+### C. RQ2 Cross-Dataset Bridge & Baltic Transfer (`6` Runs Complete; Partner `SCHUFI` Swap-In Ready)
+- [x] **RQ2 Runs 1–2 (`R12`/`R12b` vs. `R13`/`R13b`):** Merged `20` shared `OzFish + FishWIO` species (`600` crops) at native vs. `64px` equalized resolution (`dinov3_vith16plus` & `bioclip25_vith14`).
 - [x] Fetch compact fish-active `hodor` sequences (`25` Kiel Fjord sequences -> `300` extracted frames across `7` Baltic fish taxa under `data/raw/hodor/`); `schufi` remains pending partner imagery handoff under `data/raw/schufi/`.
-- [ ] Inspect ~20–50 Baltic frames in Week 1 of December and lock in **1** detector in `scripts/crop_schufi_frames.py` (`grounding_dino` vs. `fishdet_m`).
-- [ ] **RQ2 Runs 3–4 (SCHUFI Projection & OOD):** Project cropped `SCHUFI` frames out-of-sample into frozen `openTSNE` (`transform_new_points`) + High-D k-NN OOD + Visual Atlas using the best `DINOv3` backbone (Run 3) and `BioCLIP 2` (Run 4).
+- [x] Cropped `130` Baltic fish boxes from `102/300` `hodor` frames using `Grounding DINO` (`IDEA-Research/grounding-dino-tiny`, `conf=0.25`) in `scripts/crop_schufi_frames.py`.
+- [x] **RQ2 Baltic Dry Run (`R14`, `R15`):** Projected `99` sampled cropped `HODOR` queries out-of-sample onto frozen `690`-crop `FjordFish Wild` `openTSNE` + High-D k-NN OOD maps (`dinov3_vith16plus` & `bioclip25_vith14`).
+- [ ] **Final `SCHUFI` Handoff Swap-In:** Re-run `crop_schufi_frames.py` + `R14`/`R15` when partner frames arrive under `data/raw/schufi/` and perform biologist Visual Atlas audit.
 
 ### D. Explorer & Thesis Reporting Polish
-- [ ] Multi-backbone comparison summary script under `scripts/` exporting clean LaTeX/CSV tables directly from `outputs/metrics/*/clustering_metrics.csv` and `projection_metrics.csv`.
+- [x] Multi-backbone comparison summary script (`scripts/summarize_results.py`) exporting `4` CSV tables under `outputs/metrics/summary_tables/` and `docs/rq1_rq2_results.md`.
 - [ ] Prepare an anonymized open-dataset build of the interactive explorer (excluding partner-restricted `SCHUFI` images) for GitHub Pages preview if desired.
 
 ---
