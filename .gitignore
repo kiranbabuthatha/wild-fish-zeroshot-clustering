@@ -37,6 +37,7 @@ outputs/metrics/*
 !outputs/metrics/.gitkeep
 outputs/visual_atlas/*
 !outputs/visual_atlas/.gitkeep
+outputs/rq2_baltic_samples/
 
 # Model weights and large archives
 *.pt
