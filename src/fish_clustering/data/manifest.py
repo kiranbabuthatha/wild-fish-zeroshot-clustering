@@ -61,6 +61,40 @@ _NON_SPECIES_TOKENS = {
     "small_fish",
 }
 _BRACKISH_FISH_TAGS = {"fish", "small_fish"}
+_FJORDFISH_MESOCOSM_SIZES = {(2448, 2048)}
+_FJORDFISH_NON_FISH_CLASSES = {
+    "brown_crab",
+    "green_crab",
+    "hermit",
+    "lobster",
+    "decapods_unknown",
+}
+_FJORDFISH_TAXONOMY: dict[str, tuple[str, str, str, bool]] = {
+    "ballan": ("Labridae", "Labrus", "Labrus bergylta", True),
+    "cuckoo_female": ("Labridae", "Labrus", "Labrus mixtus", True),
+    "cuckoo_male": ("Labridae", "Labrus", "Labrus mixtus", True),
+    "corkwing_female": ("Labridae", "Symphodus", "Symphodus melops", True),
+    "corkwing_male": ("Labridae", "Symphodus", "Symphodus melops", True),
+    "goldsinny": ("Labridae", "Ctenolabrus", "Ctenolabrus rupestris", True),
+    "rock_cook": ("Labridae", "Centrolabrus", "Centrolabrus exoletus", True),
+    "labrids_unknown": ("Labridae", "", "", False),
+    "cod": ("Gadidae", "Gadus", "Gadus morhua", True),
+    "cod_yoy": ("Gadidae", "Gadus", "Gadus morhua", True),
+    "haddock": ("Gadidae", "Melanogrammus", "Melanogrammus aeglefinus", True),
+    "pollack": ("Gadidae", "Pollachius", "Pollachius pollachius", True),
+    "poor_cod": ("Gadidae", "Trisopterus", "Trisopterus minutus", True),
+    "saithe": ("Gadidae", "Pollachius", "Pollachius virens", True),
+    "whiting": ("Gadidae", "Merlangius", "Merlangius merlangus", True),
+    "gadines_unknown": ("Gadidae", "", "", False),
+    "gadids_unknown": ("Gadidae", "", "", False),
+    "spiny_dogfish": ("Squalidae", "Squalus", "Squalus acanthias", True),
+    "sharks_unknown": ("Squalidae", "", "", False),
+    "ling": ("Lotidae", "Molva", "Molva molva", True),
+    "two_spot_goby": ("Gobiidae", "Pomatoschistus", "Pomatoschistus flavescens", True),
+    "black_goby": ("Gobiidae", "Gobius", "Gobius niger", True),
+    "sand_goby": ("Gobiidae", "Pomatoschistus", "Pomatoschistus minutus", True),
+    "unknown": ("", "", "", False),
+}
 
 
 def _to_manifest_path(path: Path | None, raw_root: Path) -> str:
@@ -579,29 +613,178 @@ def _build_class_folder_dataset(
     return pd.DataFrame(rows, columns=MANIFEST_COLUMNS)
 
 
+def _is_fjordfish_mesocosm_frame(img_path: Path, size: tuple[int, int]) -> bool:
+    """Identify IMR Flodevigen mesocosm frames (5MP 2448x2048 camera rig or mesocosm path markers)."""
+    lowered = img_path.as_posix().lower()
+    if any(tok in lowered for tok in ("mesocosm", "flodevigen", "flødevigen")):
+        return True
+    return size in _FJORDFISH_MESOCOSM_SIZES
+
+
+def _parse_fjordfish_names(meta: dict[str, object]) -> dict[int, str]:
+    raw_names = meta.get("names", [])
+    parsed: dict[int, str] = {}
+    if isinstance(raw_names, dict):
+        for k, v in raw_names.items():
+            name = re.sub(r"^\d+:\s*", "", str(v)).strip()
+            parsed[int(k)] = name
+    elif isinstance(raw_names, list):
+        for idx, item in enumerate(raw_names):
+            text = str(item).strip()
+            match = re.match(r"^(\d+):\s*(.+)$", text)
+            if match:
+                parsed[int(match.group(1))] = match.group(2).strip()
+            else:
+                parsed[idx] = text
+    return parsed
+
+
 def build_fjordfish_wild_manifest(raw_root: Path) -> pd.DataFrame:
-    """Build manifest rows for Norwegian fjord wild underwater images."""
-    return _build_class_folder_dataset(
-        raw_root,
-        "fjordfish_wild",
-        [
-            raw_root / "fjordfish_wild" / "extracted",
-            raw_root / "fjordfish_wild",
-            raw_root / "fjordfish" / "extracted",
-            raw_root / "fjordfish",
-        ],
-        source_type="wild",
-    )
+    """Build wild-only manifest rows for FjordFish, excluding Flodevigen mesocosm and non-fish boxes."""
+    yolo_candidates = [
+        raw_root / "fjordfish_wild" / "extracted" / "FjordFish",
+        raw_root / "fjordfish_wild" / "FjordFish",
+        raw_root / "fjordfish_wild" / "extracted",
+        raw_root / "fjordfish_wild",
+        raw_root / "fjordfish" / "extracted" / "FjordFish",
+        raw_root / "fjordfish" / "FjordFish",
+        raw_root / "fjordfish" / "extracted",
+        raw_root / "fjordfish",
+    ]
+    yolo_root = next((p for p in yolo_candidates if (p / "data.yaml").is_file()), None)
+    if yolo_root is None:
+        return _build_class_folder_dataset(
+            raw_root,
+            "fjordfish_wild",
+            [
+                raw_root / "fjordfish_wild" / "extracted",
+                raw_root / "fjordfish_wild",
+                raw_root / "fjordfish" / "extracted",
+                raw_root / "fjordfish",
+            ],
+            source_type="wild",
+        )
+
+    with (yolo_root / "data.yaml").open("r", encoding="utf-8") as handle:
+        meta = yaml.safe_load(handle) or {}
+    class_names = _parse_fjordfish_names(meta)
+
+    rows: list[dict[str, object]] = []
+    for split in ("train", "val", "valid", "test"):
+        img_dir = yolo_root / "images" / split
+        lbl_dir = yolo_root / "labels" / split
+        if not img_dir.is_dir() or not lbl_dir.is_dir():
+            continue
+
+        img_by_stem = {
+            p.stem: p
+            for p in sorted(img_dir.iterdir())
+            if p.is_file() and not p.name.startswith(".") and p.suffix.lower() in _IMAGE_EXTENSIONS
+        }
+        for lbl_path in sorted(lbl_dir.glob("*.txt")):
+            if lbl_path.name.startswith("."):
+                continue
+            img_path = img_by_stem.get(lbl_path.stem)
+            if img_path is None:
+                continue
+            lines = [line.strip() for line in lbl_path.read_text(encoding="utf-8").splitlines() if line.strip()]
+            if not lines:
+                continue
+
+            with Image.open(img_path) as im:
+                width, height = im.size
+            if _is_fjordfish_mesocosm_frame(img_path, (width, height)):
+                continue
+
+            for box_idx, line in enumerate(lines):
+                parts = line.split()
+                if len(parts) < 5:
+                    continue
+                cls_id = int(float(parts[0]))
+                class_name = class_names.get(cls_id, str(cls_id)).lower()
+                if class_name in _FJORDFISH_NON_FISH_CLASSES:
+                    continue
+
+                cx, cy, bw, bh = (float(parts[1]), float(parts[2]), float(parts[3]), float(parts[4]))
+                x1 = max(0.0, (cx - bw / 2.0) * width)
+                y1 = max(0.0, (cy - bh / 2.0) * height)
+                x2 = min(float(width), (cx + bw / 2.0) * width)
+                y2 = min(float(height), (cy + bh / 2.0) * height)
+                if x2 <= x1 or y2 <= y1:
+                    continue
+
+                tax = _FJORDFISH_TAXONOMY.get(class_name)
+                if tax is not None:
+                    family, genus, species, is_sp = tax
+                else:
+                    genus, species, is_sp = _parse_binomial(class_name)
+                    family = ""
+
+                rows.append(
+                    _make_row(
+                        image_id=f"fjord_{split}_{img_path.stem}_{box_idx}",
+                        dataset="fjordfish_wild",
+                        source_type="wild",
+                        image_path=_to_manifest_path(img_path, raw_root),
+                        bbox=(x1, y1, x2, y2),
+                        label_raw=class_name,
+                        family=family,
+                        genus=genus,
+                        species=species,
+                        is_species_level=is_sp,
+                        video_id=f"{split}_{img_path.stem}",
+                        split=split,
+                    )
+                )
+
+    if not rows:
+        return _empty_manifest()
+    return pd.DataFrame(rows, columns=MANIFEST_COLUMNS)
 
 
 def build_hodor_manifest(raw_root: Path) -> pd.DataFrame:
     """Build manifest rows for Baltic HODOR cod and flatfish underwater images."""
-    return _build_class_folder_dataset(
-        raw_root,
-        "hodor",
-        [raw_root / "hodor" / "extracted", raw_root / "hodor"],
-        source_type="wild",
+    data_dir = next(
+        (p for p in (raw_root / "hodor" / "extracted", raw_root / "hodor") if p.is_dir()),
+        None,
     )
+    if data_dir is None:
+        raise FileNotFoundError(
+            f"Dataset 'hodor' directory not found under {raw_root / 'hodor'}"
+        )
+
+    rows: list[dict[str, object]] = []
+    for img_path in sorted(data_dir.rglob("*")):
+        if (
+            not img_path.is_file()
+            or img_path.name.startswith(".")
+            or img_path.parent.name.startswith(".")
+            or img_path.suffix.lower() not in _IMAGE_EXTENSIONS
+        ):
+            continue
+        label_folder = img_path.parent.name
+        genus, species, is_sp = _parse_binomial(label_folder)
+        family = label_folder if (not is_sp and label_folder.lower().endswith(("idae", "inae"))) else ""
+        seq_match = re.match(r"^(cam[12]_\d+)", img_path.stem)
+        video_id = seq_match.group(1) if seq_match else ""
+        rows.append(
+            _make_row(
+                image_id=f"hodor_{label_folder}_{img_path.stem}",
+                dataset="hodor",
+                source_type="wild",
+                image_path=_to_manifest_path(img_path, raw_root),
+                label_raw=label_folder,
+                family=family,
+                genus=genus,
+                species=species,
+                is_species_level=is_sp,
+                video_id=video_id,
+            )
+        )
+
+    if not rows:
+        return _empty_manifest()
+    return pd.DataFrame(rows, columns=MANIFEST_COLUMNS)
 
 
 def build_schufi_manifest(raw_root: Path) -> pd.DataFrame:

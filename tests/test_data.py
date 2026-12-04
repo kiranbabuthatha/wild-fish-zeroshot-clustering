@@ -250,3 +250,59 @@ def test_preprocessing_bbox_mask_and_equalize(tmp_path: Path) -> None:
         equalize_size=64,
     )
     assert sample.size == (64, 64)
+
+
+def test_build_hodor_manifest(tmp_path: Path) -> None:
+    raw_root = tmp_path / "raw"
+    hodor_ext = raw_root / "hodor" / "extracted"
+    _write_rgb_image(hodor_ext / "Gadus_morhua" / "cam1_2892_frame_001.jpg", size=(64, 48))
+    _write_rgb_image(hodor_ext / "Gadus_morhua" / "cam1_2892_frame_002.jpg", size=(64, 48))
+    _write_rgb_image(hodor_ext / "Clupeidae" / "cam1_0190_frame_001.jpg", size=(64, 48))
+    (hodor_ext / "Gadus_morhua" / "._hidden.jpg").write_bytes(b"AppleDouble")
+
+    df = build_manifest(raw_root, ["hodor"])
+    assert len(df) == 3
+
+    cod_rows = df[df["species"] == "Gadus morhua"]
+    assert len(cod_rows) == 2
+    assert bool(cod_rows["is_species_level"].all()) is True
+    assert cod_rows["video_id"].tolist() == ["cam1_2892", "cam1_2892"]
+
+    clup = df[df["label_raw"] == "Clupeidae"].iloc[0]
+    assert clup["family"] == "Clupeidae"
+    assert bool(clup["is_species_level"]) is False
+    assert clup["video_id"] == "cam1_0190"
+
+
+def test_build_fjordfish_wild_manifest_filters_mesocosm_and_nonfish(tmp_path: Path) -> None:
+    raw_root = tmp_path / "raw"
+    ff_root = raw_root / "fjordfish" / "extracted" / "FjordFish"
+    ff_root.mkdir(parents=True, exist_ok=True)
+    (ff_root / "data.yaml").write_text(
+        "names:\n- '0: ballan'\n- '7: labrids_unknown'\n- '8: cod'\n- '18: brown_crab'\n",
+        encoding="utf-8",
+    )
+    (ff_root / "labels" / "train").mkdir(parents=True, exist_ok=True)
+
+    # Wild RUV frame containing fish + crab (crab must be skipped).
+    _write_rgb_image(ff_root / "images" / "train" / "10.jpg", size=(100, 80))
+    (ff_root / "labels" / "train" / "10.txt").write_text(
+        "0 0.5 0.5 0.4 0.5\n7 0.2 0.2 0.2 0.2\n18 0.8 0.8 0.2 0.2\n",
+        encoding="utf-8",
+    )
+
+    # Flodevigen 5MP mesocosm cod frame (2448x2048 must be excluded).
+    _write_rgb_image(ff_root / "images" / "train" / "121.jpg", size=(2448, 2048))
+    (ff_root / "labels" / "train" / "121.txt").write_text("8 0.5 0.5 0.3 0.3\n", encoding="utf-8")
+
+    df = build_manifest(raw_root, ["fjordfish_wild"])
+    assert len(df) == 2
+    assert set(df["label_raw"]) == {"ballan", "labrids_unknown"}
+    ballan = df[df["label_raw"] == "ballan"].iloc[0]
+    assert ballan["species"] == "Labrus bergylta"
+    assert ballan["family"] == "Labridae"
+    assert bool(ballan["is_species_level"]) is True
+    assert ballan["bbox_x1"] == pytest.approx(30.0)
+    unid = df[df["label_raw"] == "labrids_unknown"].iloc[0]
+    assert unid["family"] == "Labridae"
+    assert bool(unid["is_species_level"]) is False

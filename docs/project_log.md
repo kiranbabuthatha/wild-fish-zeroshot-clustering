@@ -8,9 +8,9 @@ Living log for the Master's thesis codebase (`wild-fish-zeroshot-clustering`, OV
 
 - **Repository:** `kiranbabuthatha/wild-fish-zeroshot-clustering` (`main`)
 - **Runtime:** Python `3.11.18` (`.venv`), PyTorch `2.15.0`, `timm 1.0.31`, `transformers 5.24.1`
-- **Unit Test Suite:** `20` passing tests (`pytest -v` covering config, data/manifests, sampling, models/cache, DR/clustering, evaluation metrics, High-D Visual Atlas explorer, and end-to-end pipeline)
-- **Datasets Ready Locally (`data/raw/`):** `frgt`, `ozfish`, `fishwio`, `mediterranean` (plus optional optical checks `brackish`, `deepfish`, `fishinturbidwater`)
-- **Datasets Pending Acquisition:** `fjordfish_wild` (download + exclude IMR Flodevigen mesocosm cod), `hodor` (fetch via `hodor-python`), `schufi` (partner Baltic frames)
+- **Unit Test Suite:** `22` passing tests (`pytest -v` covering config, data/manifests, sampling, models/cache, DR/clustering, evaluation metrics, High-D Visual Atlas explorer, and end-to-end pipeline)
+- **Datasets Ready Locally (`data/raw/`):** `frgt`, `ozfish`, `fishwio`, `mediterranean`, `fjordfish_wild` (`5,520` wild boxes / `430` Flodevigen mesocosm frames excluded), `hodor` (`300` frames across `25` fish-active Baltic sequences), plus optional optical checks (`brackish`, `deepfish`, `fishinturbidwater`)
+- **Datasets Pending Acquisition:** `schufi` (partner Baltic frames from University of Rostock)
 
 ---
 
@@ -53,11 +53,11 @@ Living log for the Master's thesis codebase (`wild-fish-zeroshot-clustering`, OV
 
 ### B. Methodological Controls (RQ1 & RQ2)
 - [ ] Run `1` paired `FRGT`-only foreground-mask ablation (`use_foreground_mask: false` vs. `true`) on identical sampled crops (foreground masking applies **only** to `FRGT` since only `FRGT` provides `27,370` binary masks; all other datasets use bounding-box crops).
-- [ ] Fetch `fjordfish` and remove IMR Flodevigen mesocosm cod frames to keep strict wild-only North Atlantic coverage (`OBSEA` kept as literature reference only).
+- [x] Fetch `fjordfish` (`FjordFish.zip`) and filter out the `430` IMR Flodevigen `2448x2048` mesocosm cod frames (and non-fish decapods) in `build_fjordfish_wild_manifest` (`5,520` wild fish boxes across `2,538` RUV frames; `OBSEA` kept as literature reference only).
 
 ### C. RQ2 Cross-Dataset Bridge & Baltic SCHUFI Transfer (`4` Runs)
 - [ ] **RQ2 Runs 1–2 (Resolution Bias Control):** Merge shared-species open benchmarks (`ozfish` + `fishwio` + `mediterranean`) at **native resolution** (Run 1) vs. **`equalize_resolution: 64`** (Run 2) to measure `mean_normalized_dataset_entropy` alongside `top1_cross_dataset_accuracy` & `knn_cross_dataset_precision`.
-- [ ] Fetch fish-active `hodor` sequences (`Kiel Fjord`) and integrate `schufi` frames once partner imagery is staged under `data/raw/schufi/`.
+- [x] Fetch compact fish-active `hodor` sequences (`25` Kiel Fjord sequences -> `300` extracted frames across `7` Baltic fish taxa under `data/raw/hodor/`); `schufi` remains pending partner imagery handoff under `data/raw/schufi/`.
 - [ ] Inspect ~20–50 Baltic frames in Week 1 of December and lock in **1** detector in `scripts/crop_schufi_frames.py` (`grounding_dino` vs. `fishdet_m`).
 - [ ] **RQ2 Runs 3–4 (SCHUFI Projection & OOD):** Project cropped `SCHUFI` frames out-of-sample into frozen `openTSNE` (`transform_new_points`) + High-D k-NN OOD + Visual Atlas using the best `DINOv3` backbone (Run 3) and `BioCLIP 2` (Run 4).
 

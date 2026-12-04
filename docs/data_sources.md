@@ -37,11 +37,11 @@ All manifest scanners automatically skip hidden files and macOS AppleDouble meta
 | `ozfish` | `ozfish` | RQ1, RQ2 (cross-dataset) | Australia coastal reefs (BRUVS) | `80,823` crops; `500+` family/genus/species taxa | Manual repo: [open-AIMS/ozfish](https://github.com/open-AIMS/ozfish) / [AIMS DOI](https://doi.org/10.25845/5e28f062c5097) | `build_ozfish_manifest` |
 | `fishwio` | `fishwio` | RQ1, RQ2 (cross-dataset) | Mayotte, W. Indian Ocean | `114,687` reef crops across `152` non-background folders (`124` species/morphs + `8` `_`-prefixed habitats) | Zenodo ([10.5281/zenodo.18600403](https://doi.org/10.5281/zenodo.18600403)) | `build_fishwio_manifest` |
 | `mediterranean` | `mediterranean` | RQ1, RQ2 (species + boxes) | Mallorca, W. Mediterranean | `~1,590` frames, `~18,500` YOLO boxes (`25` classes; species + genus/unid) | Zenodo ([10.5281/zenodo.7534425](https://doi.org/10.5281/zenodo.7534425)) | `build_mediterranean_manifest` |
-| `fjordfish_wild` | `fjordfish` | RQ1, RQ2 (cold-water wild) | Norway & Sweden coastal fjords | `27` North Atlantic classes; **wild RUV frames only** | Zenodo ([10.5281/zenodo.17950781](https://doi.org/10.5281/zenodo.17950781)) | `build_fjordfish_wild_manifest` |
+| `fjordfish_wild` | `fjordfish` | RQ1, RQ2 (cold-water wild) | Norway & Sweden coastal fjords | `5,520` wild fish YOLO boxes across `2,538` RUV frames (`16` fish species + `3` fish family/unid groups; `430` mesocosm frames & `249` decapods excluded) | Zenodo ([10.5281/zenodo.17950781](https://doi.org/10.5281/zenodo.17950781)) | `build_fjordfish_wild_manifest` |
 | `brackish` | `brackish` | Auxiliary / Optional (not in core lean species runs) | Limfjorden, Denmark | `15,084` turbid frames; coarse fish boxes (`fish`, `small_fish`) | Kaggle (`aalborguniversity/brackish-dataset`) | `build_brackish_manifest` |
 | `deepfish` | `deepfish` | Auxiliary / Optional (not in core lean species runs) | Tropical Australia | Positive habitat frames (`labels == 1`, habitat site labels) | Manual repo: [alzayats/DeepFish](https://github.com/alzayats/DeepFish) | `build_deepfish_manifest` |
 | *(Optional stress)* | `fishinturbidwater` | Auxiliary / Optional (not in core lean species runs) | Australia estuaries | `51` turbid estuarine videos (`~664` min) | [Jahanbakht et al. 2023](https://doi.org/10.1016/j.ecoinf.2023.102303) | Frame-extraction optional |
-| `hodor` | `hodor` | RQ2 (Baltic Sea wild) | Kiel Fjord, Baltic Sea | Stereo Baltic observatory fish sequences | [PANGAEA 980000](https://doi.org/10.1594/PANGAEA.980000) via `hodor-python` | `build_hodor_manifest` |
+| `hodor` | `hodor` | RQ2 (Baltic Sea wild) | Kiel Fjord, Baltic Sea | `300` frames from `25` fish-active sequences (`7` Baltic taxa, `239 MB` subset) | [PANGAEA 980000](https://doi.org/10.1594/PANGAEA.980000) via `hodor-python` | `build_hodor_manifest` |
 | `schufi` | `schufi` | Target (RQ2) | Baltic Sea (SCHUFI) | Unboxed Baltic Sea partner monitoring frames | University of Rostock / SCHUFI Project | `build_schufi_manifest` |
 
 Check which datasets are already present locally under `data/raw/` at any time:
@@ -82,8 +82,9 @@ python scripts/download_datasets.py --list
 - **Parsing details:** Converts YOLO normalized `(cx, cy, w, h)` labels into pixel `(bbox_x1, bbox_y1, bbox_x2, bbox_y2)` per detection box (multiple boxes per frame produce distinct rows). Filters ambiguous classes (`Diplodus sp-`, `Mullus sp-`, `Sphyraena sp-`, `Symphodus sp-`, `labrid unid-`, `Mugilidae prob Chelon`, `Afish poly`, `small`, `taca`) to `is_species_level=False` while keeping true binomials (`Chromis chromis`, `Coris julis`, `Diplodus vulgaris`, `Sarpa salpa`, etc.) as `is_species_level=True`.
 
 ### 3.5 `fjordfish_wild` (Scandinavian Coastal Fjords)
-- **Download:** Automated via `python scripts/download_datasets.py --dataset fjordfish`.
-- **Wild-only control:** When organizing extracted folders into `data/raw/fjordfish_wild/` (or `data/raw/fjordfish/`), exclude the IMR Flodevigen mesocosm cod frames so the dataset remains strictly wild RUV imagery matching our literature-survey scope.
+- **Download:** Automated via `python scripts/download_datasets.py --dataset fjordfish` (`FjordFish.zip`, `~5.7 GB`).
+- **Expected local layout:** `data/raw/fjordfish/extracted/FjordFish/{data.yaml,images/{train,val}/*.jpg,labels/{train,val}/*.txt}`.
+- **Wild-only control & parsing details:** `build_fjordfish_wild_manifest` parses YOLO normalized boxes into pixel `(bbox_x1, bbox_y1, bbox_x2, bbox_y2)` and maps English labels (`ballan`, `goldsinny`, `cod`, `cod_yoy`, etc.) to verified Latin taxonomy (`16` binomial fish species). It automatically excludes the `430` IMR Flodevigen semi-natural mesocosm cod frames (`2448x2048` camera rig or mesocosm path markers; `579` boxes) as well as non-fish crustacean/decapod boxes (`brown_crab`, `green_crab`, `hermit`, `lobster`, `decapods_unknown`; `249` boxes), leaving `5,520` wild fish boxes across `2,538` RUV frames.
 
 ### 3.6 `brackish` (Limfjorden Brackish Dataset)
 - **Download:** Automated via `python scripts/download_datasets.py --dataset brackish` (requires Kaggle CLI token at `~/.kaggle/kaggle.json`).
@@ -96,7 +97,7 @@ python scripts/download_datasets.py --list
 - **Parsing details:** Filters `labels == 1` to retain fish-present frames (`labels == 0` empty background frames are excluded) with `label_raw="habitat_<id>"` and `is_species_level=False`.
 
 ### 3.8 `hodor` & `schufi` (Baltic Sea Target Datasets)
-- **`hodor`:** Use `hodor-python` against PANGAEA `10.1594/PANGAEA.980000` to pull only fish-active underwater sequences into `data/raw/hodor/`.
+- **`hodor`:** `25` compact fish-active Kiel Fjord optical sequences (`cam1_*.mp4`, `239 MB` total on disk via PANGAEA `10.1594/PANGAEA.980000` / `hodor-python`) with `300` evenly extracted frames stored under `data/raw/hodor/extracted/<TaxonFolder>/` across `7` Baltic fish taxa (`Gadus_morhua`, `Pleuronectes_platessa`, `Scomber_scombrus`, `Trachurus_trachurus`, `Clupeidae`, `Salmonidae`, `Syngnathinae`). `build_hodor_manifest` groups frames by `video_id` (`cam1_<seqid>`) and extracts binomials/families; raw frames require automated bounding-box cropping via `scripts/crop_schufi_frames.py` before cross-dataset species matching.
 - **`schufi`:** Place University of Rostock / SCHUFI Baltic Sea monitoring frames under `data/raw/schufi/`. For unboxed full frames, [`scripts/crop_schufi_frames.py`](../scripts/crop_schufi_frames.py) will run automated fish detection (`grounding_dino` or `fishdet_m`, configured under `cropping:` in YAML) once detector choice is finalized with supervisors.
 
 ---
